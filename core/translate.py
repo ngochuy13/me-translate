@@ -53,13 +53,18 @@ def lang_name(code):
 
 
 class Translator:
-    def __init__(self, api_base, model, api_key="ollama", timeout=30, disable_thinking=True):
+    def __init__(self, api_base, model, api_key="ollama", timeout=30, disable_thinking=True,
+                 keep_alive=None):
         from openai import OpenAI
 
         self.model = model
         self.client = OpenAI(base_url=api_base, api_key=api_key or "none", timeout=timeout)
         # Ollama's /v1 turns qwen3 thinking off only with reasoning_effort=none.
-        self.extra_body = {"reasoning_effort": "none"} if disable_thinking else None
+        self.extra_body = {"reasoning_effort": "none"} if disable_thinking else {}
+        if keep_alive:
+            # Ollama unloads an idle model after 5 min; reloading mid-call takes ~1 min
+            self.extra_body["keep_alive"] = keep_alive
+        self.extra_body = self.extra_body or None
 
     def check(self):
         """Raise if the endpoint is down or the model is not available."""

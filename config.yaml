@@ -38,7 +38,10 @@ asr:
 llm:                            # any OpenAI-compatible endpoint
   api_base: http://127.0.0.1:11434/v1
   api_key: ollama
-  model: qwen3:8b
+  model: qwen3:4b-instruct-2507-q4_K_M  # fits on a 6 GB GPU next to Whisper turbo;
+                                # qwen3:8b translates about as well but 2-3x slower here
+                                # (plain "qwen3:4b" is the Thinking build: it rambles, don't use it)
+  keep_alive: 30m               # keep the model loaded between sentences
   disable_thinking: true        # sends reasoning_effort=none (needed for qwen3 on Ollama)
   timeout: 30
   context_lines: 6              # recent lines sent along to help the translation

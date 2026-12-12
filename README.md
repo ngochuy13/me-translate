@@ -18,8 +18,8 @@ mic ──► WASAPI input ────┘                     └─► faster-
 
 - **Silero VAD** cắt luồng âm thanh thành từng câu (ngừng 0.6 s là hết câu, tối đa 12 s).
 - **SenseVoice Small** cho phía đối phương: nhanh (~0.8 s/câu trên CPU), tự nhận ngôn ngữ, nhưng không nghe được tiếng Việt.
-- **faster-whisper** cho mic của mình: nghe được tiếng Việt, chậm hơn.
-- **LLM qua API kiểu OpenAI**, mặc định `qwen3:8b` trên Ollama. Gửi kèm vài câu gần nhất để dịch đúng ngữ cảnh.
+- **faster-whisper large-v3-turbo trên GPU** cho mic của mình: nghe tiếng Việt chuẩn, ~0.9 s/câu. Chữ hiện ngay khi đang nói, bản dịch hiện dần từng chữ.
+- **LLM qua API kiểu OpenAI**, mặc định `qwen3:4b-instruct-2507-q4_K_M` trên Ollama (vừa GPU 6 GB cùng Whisper turbo; `qwen3:8b` dịch ngang nhưng chậm gấp 2–3 lần). Gửi kèm vài câu gần nhất để dịch đúng ngữ cảnh.
 - Nhận giọng chạy CPU, GPU để dành cho Ollama.
 
 ## Cài đặt
@@ -27,14 +27,14 @@ mic ──► WASAPI input ────┘                     └─► faster-
 Cần Python 3.10+ và [Ollama](https://ollama.com) đã kéo model:
 
 ```powershell
-ollama pull qwen3:8b
+ollama pull qwen3:4b-instruct-2507-q4_K_M
 ```
 
 ```powershell
 .\install.ps1
 ```
 
-Venv, model và file tạm đều nằm trong thư mục này (không đụng ổ C:). Lần đầu bấm Bắt đầu sẽ tải SenseVoice (~900 MB) và Whisper small (~480 MB) vào `models/`.
+Venv, model và file tạm đều nằm trong thư mục này (không đụng ổ C:). Lần đầu bấm Bắt đầu sẽ tải SenseVoice (~900 MB) và Whisper large-v3-turbo (~1.6 GB) vào `models/`.
 
 ## Chạy
 
@@ -53,7 +53,7 @@ Trình duyệt mở `http://127.0.0.1:8790`. Bấm **Bắt đầu**.
 `config.yaml` là mặc định. Những gì đổi trên web được lưu vào `settings.json` (đè lên `config.yaml`, không commit).
 
 - Đổi model dịch: `llm.model`, hoặc trỏ `llm.api_base` sang bất kỳ endpoint OpenAI-compatible nào (LM Studio, vLLM, OpenRouter…).
-- Whisper chưa nghe tiếng Việt tốt: đổi `asr.whisper_model` sang `medium` hoặc `large-v3-turbo` (chính xác hơn, chậm hơn nhiều trên CPU).
+- Máy không có GPU NVIDIA: đặt `asr.whisper_device: cpu` và `asr.whisper_model: small` (turbo trên CPU mất ~10 s/câu). App cũng tự quay về small nếu GPU lỗi.
 - Đối phương nói tiếng mà SenseVoice không hỗ trợ (Pháp, Thái…): đặt `them.asr: whisper`.
 
 Log nằm ở `logs/me-translate.log`.

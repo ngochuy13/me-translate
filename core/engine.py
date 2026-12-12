@@ -73,7 +73,8 @@ class Engine:
             llm = cfg["llm"]
             self._status(f"Kiểm tra LLM {llm['model']} tại {llm['api_base']}…")
             tr = Translator(llm["api_base"], llm["model"], llm.get("api_key"),
-                            llm.get("timeout", 30), llm.get("disable_thinking", True))
+                            llm.get("timeout", 30), llm.get("disable_thinking", True),
+                            llm.get("keep_alive"))
             tr.check()
             self._status(f"Đang nạp {llm['model']} vào bộ nhớ (lần đầu có thể mất ~1 phút)…")
             tr.warmup()
