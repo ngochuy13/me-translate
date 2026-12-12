@@ -33,9 +33,28 @@ function updateDirections(partnerNow) {
 
 function nearBottom(el) { return el.scrollHeight - el.scrollTop - el.clientHeight < 80; }
 
+// live "still talking" bubble, one per column, always last
+function showPartial(ev) {
+  const feed = feeds[ev.side];
+  feed.querySelector(".empty")?.remove();
+  const stick = nearBottom(feed);
+  let box = feed.querySelector(".msg.live");
+  if (!box) {
+    box = document.createElement("div");
+    box.className = "msg live";
+    box.innerHTML = `<div class="livetag">đang nói…</div><div class="livetext"></div>`;
+  }
+  box.querySelector(".livetext").textContent = ev.text;
+  feed.appendChild(box); // keep it at the bottom
+  if (stick) feed.scrollTop = feed.scrollHeight;
+}
+
+function clearPartial(side) { feeds[side].querySelector(".msg.live")?.remove(); }
+
 function addSegment(ev) {
   const feed = feeds[ev.side];
   feed.querySelector(".empty")?.remove();
+  clearPartial(ev.side);
   const stick = nearBottom(feed);
   const box = document.createElement("div");
   box.className = "msg";
@@ -54,6 +73,16 @@ function addSegment(ev) {
   }
   feed.appendChild(box);
   nodes[ev.id] = { tl: box.querySelector(".tl"), meta, side: ev.side };
+  if (stick) feed.scrollTop = feed.scrollHeight;
+}
+
+function addDelta(ev) {
+  const n = nodes[ev.id];
+  if (!n || !ev.text) return;
+  const feed = feeds[n.side];
+  const stick = nearBottom(feed);
+  n.tl.classList.remove("pending");
+  n.tl.textContent = ev.text;
   if (stick) feed.scrollTop = feed.scrollHeight;
 }
 
@@ -81,6 +110,8 @@ function handle(ev) {
       addSegment(ev);
       if (ev.side === "them" && cfg.partner_language === "auto") refreshPartner();
       break;
+    case "partial": showPartial(ev); break;
+    case "translation_delta": addDelta(ev); break;
     case "translation": addTranslation(ev); break;
     case "level":
       $("lvThem").style.width = Math.round((ev.them || 0) * 100) + "%";

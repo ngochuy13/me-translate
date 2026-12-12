@@ -73,7 +73,8 @@ class Translator:
             model=self.model, messages=[{"role": "user", "content": "hi"}], max_tokens=1,
             extra_body=self.extra_body)
 
-    def translate(self, text, src, dst, context=()):
+    def translate(self, text, src, dst, context=(), on_delta=None):
+        """Translate one utterance. on_delta(text_so_far) is called as tokens stream in."""
         system = (
             "You are a live interpreter for a voice call. "
             f"Translate the speaker's words from {lang_name(src)} into {lang_name(dst)}. "
@@ -86,12 +87,26 @@ class Translator:
         if context:
             system += "\n\nRecent conversation, for context only (do not translate it):\n"
             system += "\n".join(context)
-        r = self.client.chat.completions.create(
+        stream = self.client.chat.completions.create(
             model=self.model,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": text}],
             temperature=0.2,
             max_tokens=512,
             extra_body=self.extra_body,
+            stream=True,
         )
-        out = r.choices[0].message.content or ""
-        return _THINK.sub("", out).strip().strip('"“”')
+        out = ""
+        for chunk in stream:
+            if not chunk.choices:
+                continue
+            piece = chunk.choices[0].delta.content or ""
+            if not piece:
+                continue
+            out += piece
+            if on_delta and "<think>" not in out:
+                on_delta(_clean(out))
+        return _clean(out)
+
+
+def _clean(out):
+    return _THINK.sub("", out).strip().strip('"“”')

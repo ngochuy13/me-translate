@@ -38,6 +38,10 @@ class Engine:
         self._last_partner_lang = None
         self._lock = threading.Lock()
         self._workers_started = False
+        # newest in-progress audio per side (older ones are dropped) and a counter that
+        # moves on every finished sentence, so a late partial never overwrites a final
+        self._partial = {}
+        self._gen = collections.Counter()
 
     # ---- lifecycle -------------------------------------------------------
     def start(self):
@@ -89,9 +93,13 @@ class Engine:
             for side, kind in SIDES.items():
                 if not cfg[side]["enabled"]:
                     continue
+                live = self.cfg["asr"].get("partials", True)
                 seg = Segmenter(lambda audio, s=side: self._on_segment(s, audio),
                                 threshold=vad["threshold"], min_silence=vad["min_silence"],
-                                min_speech=vad["min_speech"], max_speech=vad["max_speech"])
+                                min_speech=vad["min_speech"], max_speech=vad["max_speech"],
+                                on_partial=(lambda audio, s=side: self._on_partial(s, audio))
+                                if live else None,
+                                partial_every=vad.get("partial_every", 0.7))
                 cap = Capture(kind, cfg[side]["device"], seg.feed)
                 cap.start()
                 self._segmenters[side] = seg
@@ -115,10 +123,17 @@ class Engine:
             self._status("Đang nạp SenseVoice (lần đầu sẽ tải ~900 MB)…")
             self._asr[name] = SenseVoiceASR(a["sensevoice_model"], a["device"])
         elif name == "whisper":
-            self._status(f"Đang nạp Whisper {a['whisper_model']} (lần đầu sẽ tải model)…")
-            self._asr[name] = WhisperASR(a["whisper_model"], a["device"],
-                                         a["whisper_compute_type"],
-                                         str(self.models_dir / "whisper"))
+            dev = a.get("whisper_device", a["device"])
+            root = str(self.models_dir / "whisper")
+            self._status(f"Đang nạp Whisper {a['whisper_model']} trên {dev} (lần đầu sẽ tải model)…")
+            try:
+                self._asr[name] = WhisperASR(a["whisper_model"], dev, a["whisper_compute_type"], root)
+            except Exception as e:
+                if dev == "cpu":
+                    raise
+                log.exception("Whisper on %s failed", dev)
+                self._status(f"Whisper không chạy được trên {dev} ({e}), dùng small trên CPU…")
+                self._asr[name] = WhisperASR("small", "cpu", "int8", root)
         else:
             raise ValueError(f"ASR không hỗ trợ: {name}")
 
@@ -134,20 +149,46 @@ class Engine:
 
     # ---- pipeline --------------------------------------------------------
     def _on_segment(self, side, audio):
+        self._gen[side] += 1
+        self._partial.pop(side, None)
         self._asr_q.put((side, audio, time.time()))
+
+    def _on_partial(self, side, audio):
+        self._partial[side] = (self._gen[side], audio)
+
+    def _hint(self, side):
+        if side == "me":
+            return self.cfg["my_language"]
+        p = self.cfg["partner_language"]
+        return p if p != "auto" else "auto"
+
+    def _run_partials(self):
+        # only when no finished sentence is waiting: finals always go first
+        for side in ("me", "them"):
+            item = self._partial.pop(side, None)
+            if not item or self.state != "running":
+                continue
+            gen, audio = item
+            try:
+                text, _ = self._asr[self.cfg[side]["asr"]].transcribe(audio, self._hint(side))
+            except Exception:
+                log.exception("partial ASR failed")
+                continue
+            if gen == self._gen[side] and text:
+                self.publish({"type": "partial", "side": side, "text": text})
 
     def _asr_worker(self):
         while True:
-            side, audio, t_end = self._asr_q.get()
+            try:
+                side, audio, t_end = self._asr_q.get(timeout=0.05)
+            except queue.Empty:
+                self._run_partials()
+                continue
             if self.state != "running":
                 continue
             try:
                 engine = self._asr[self.cfg[side]["asr"]]
-                if side == "me":
-                    hint = self.cfg["my_language"]
-                else:
-                    p = self.cfg["partner_language"]
-                    hint = p if p != "auto" else "auto"
+                hint = self._hint(side)
                 t0 = time.time()
                 text, lang = engine.transcribe(audio, hint)
                 asr_ms = int((time.time() - t0) * 1000)
@@ -182,7 +223,10 @@ class Engine:
                 t0 = time.time()
                 n = self.cfg["llm"].get("context_lines", 6)
                 ctx = list(self._context)[-n:] if n else []
-                out = self._translator.translate(text, src, dst, ctx)
+                out = self._translator.translate(
+                    text, src, dst, ctx,
+                    on_delta=lambda t: self.publish(
+                        {"type": "translation_delta", "id": seg_id, "text": t}))
                 self.publish({"type": "translation", "id": seg_id, "text": out,
                               "tl_ms": int((time.time() - t0) * 1000)})
             except Exception as e:

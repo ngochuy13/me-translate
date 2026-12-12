@@ -4,9 +4,22 @@
 * faster-whisper: slower on CPU, but handles Vietnamese (used for my mic).
 """
 import logging
+import os
 import re
+import sys
+from pathlib import Path
 
 import numpy as np
+
+
+def _add_cuda_dlls():
+    """faster-whisper (CTranslate2) needs cuBLAS 12 + cuDNN 9, shipped as pip wheels."""
+    base = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
+    for sub in ("cublas", "cudnn"):
+        d = base / sub / "bin"
+        if d.is_dir():
+            os.add_dll_directory(str(d))
+            os.environ["PATH"] = str(d) + os.pathsep + os.environ.get("PATH", "")
 
 log = logging.getLogger("me-translate.asr")
 
@@ -46,6 +59,8 @@ class WhisperASR:
     name = "whisper"
 
     def __init__(self, model="small", device="cpu", compute_type="int8", download_root=None):
+        if device == "cuda":
+            _add_cuda_dlls()
         from faster_whisper import WhisperModel
 
         self._model = WhisperModel(model, device=device, compute_type=compute_type,

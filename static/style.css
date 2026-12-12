@@ -74,3 +74,7 @@ main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
   main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .col { border-right: none; border-bottom: 1px solid var(--line); }
 }
+
+.msg.live { opacity: .85; border-left-style: dashed; }
+.msg.live .livetag { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.msg.live .livetext { font-size: 16px; line-height: 1.4; margin-top: 2px; }

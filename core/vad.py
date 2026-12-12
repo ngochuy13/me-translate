@@ -16,8 +16,13 @@ class Segmenter:
     """
 
     def __init__(self, on_segment, threshold=0.5, min_silence=0.6, min_speech=0.4,
-                 max_speech=12.0, pre_roll=0.25):
+                 max_speech=12.0, pre_roll=0.25, on_partial=None, partial_every=0.7):
         self.on_segment = on_segment
+        # on_partial(audio) fires every `partial_every` s while someone is still talking,
+        # so the UI can show words before the sentence ends.
+        self.on_partial = on_partial
+        self.partial_frames = max(1, int(partial_every * SAMPLE_RATE / FRAME))
+        self._since_partial = 0
         self.threshold = threshold
         self.min_silence_frames = int(min_silence * SAMPLE_RATE / FRAME)
         self.min_speech_frames = int(min_speech * SAMPLE_RATE / FRAME)
@@ -42,6 +47,11 @@ class Segmenter:
             self._buf.append(frame)
             self._speech_frames += 1
             self._silence = 0
+            self._since_partial += 1
+            if (self.on_partial and self._since_partial >= self.partial_frames
+                    and self._speech_frames >= self.min_speech_frames):
+                self._since_partial = 0
+                self.on_partial(np.concatenate(self._buf))
         elif self._speaking:
             self._buf.append(frame)
             self._silence += 1
@@ -60,6 +70,7 @@ class Segmenter:
         keep_tail = min(self._silence, int(0.2 * SAMPLE_RATE / FRAME))
         frames = self._buf[: len(self._buf) - self._silence + keep_tail]
         self._buf, self._speech_frames, self._silence, self._speaking = [], 0, 0, False
+        self._since_partial = 0
         self._model.reset_states()
         if speech_frames >= self.min_speech_frames and frames:
             self.on_segment(np.concatenate(frames))
