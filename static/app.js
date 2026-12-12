@@ -1,0 +1,154 @@
+const $ = (id) => document.getElementById(id);
+const feeds = { them: $("feedThem"), me: $("feedMe") };
+const nodes = {}; // segment id -> {tl, meta, side, data}
+let state = "stopped";
+let cfg = {};
+let languages = {};
+
+const STATE_TEXT = { stopped: "Đang dừng", loading: "Đang khởi động", running: "Đang dịch" };
+
+function api(path, body) {
+  return fetch(path, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }).then((r) => r.json());
+}
+
+function setState(s, detail) {
+  state = s;
+  $("pill").className = "pill " + s;
+  $("pillText").textContent = STATE_TEXT[s] || s;
+  const b = $("btnStart");
+  b.textContent = s === "stopped" ? "Bắt đầu" : "Dừng";
+  b.classList.toggle("stop", s !== "stopped");
+  if (detail) $("statusText").textContent = detail;
+}
+
+function label(code) { return code ? code.toUpperCase() : "?"; }
+
+function updateDirections(partnerNow) {
+  const p = cfg.partner_language === "auto" ? `auto (${label(partnerNow)})` : label(cfg.partner_language);
+  $("dirThem").textContent = `${p} → ${label(cfg.my_language)}`;
+  $("dirMe").textContent = `${label(cfg.my_language)} → ${label(partnerNow)}`;
+}
+
+function nearBottom(el) { return el.scrollHeight - el.scrollTop - el.clientHeight < 80; }
+
+function addSegment(ev) {
+  const feed = feeds[ev.side];
+  feed.querySelector(".empty")?.remove();
+  const stick = nearBottom(feed);
+  const box = document.createElement("div");
+  box.className = "msg";
+  box.innerHTML = `<div class="tl pending">đang dịch…</div><div class="src"></div><div class="meta"></div>`;
+  box.querySelector(".src").textContent = ev.text;
+  const meta = box.querySelector(".meta");
+  meta.textContent = `${label(ev.src)} → ${label(ev.dst)} · ${ev.dur}s · ASR ${ev.asr_ms} ms`;
+  if (ev.side === "me") {
+    const c = document.createElement("button");
+    c.className = "copy"; c.textContent = "Copy"; c.title = "Copy bản dịch";
+    c.onclick = () => {
+      navigator.clipboard.writeText(box.querySelector(".tl").textContent);
+      c.textContent = "Đã copy"; setTimeout(() => (c.textContent = "Copy"), 1200);
+    };
+    box.appendChild(c);
+  }
+  feed.appendChild(box);
+  nodes[ev.id] = { tl: box.querySelector(".tl"), meta, side: ev.side };
+  if (stick) feed.scrollTop = feed.scrollHeight;
+}
+
+function addTranslation(ev) {
+  const n = nodes[ev.id];
+  if (!n) return;
+  const feed = feeds[n.side];
+  const stick = nearBottom(feed);
+  n.tl.classList.remove("pending");
+  if (ev.error) {
+    n.tl.classList.add("error");
+    n.tl.textContent = "Lỗi dịch: " + ev.error;
+  } else {
+    n.tl.textContent = ev.text;
+    if (ev.tl_ms) n.meta.textContent += ` · dịch ${ev.tl_ms} ms`;
+  }
+  if (stick) feed.scrollTop = feed.scrollHeight;
+}
+
+function handle(ev) {
+  switch (ev.type) {
+    case "state": setState(ev.state, ev.detail); break;
+    case "status": $("statusText").textContent = ev.text; break;
+    case "segment":
+      addSegment(ev);
+      if (ev.side === "them" && cfg.partner_language === "auto") refreshPartner();
+      break;
+    case "translation": addTranslation(ev); break;
+    case "level":
+      $("lvThem").style.width = Math.round((ev.them || 0) * 100) + "%";
+      $("lvMe").style.width = Math.round((ev.me || 0) * 100) + "%";
+      break;
+  }
+}
+
+function refreshPartner() {
+  api("/api/state").then((s) => updateDirections(s.partner_now));
+}
+
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = (m) => handle(JSON.parse(m.data));
+  ws.onclose = () => {
+    setState("stopped", "Mất kết nối tới server, đang thử lại…");
+    setTimeout(connect, 2000);
+  };
+  ws.onopen = () => api("/api/state").then((s) => setState(s.state, ""));
+}
+
+function fillSelect(sel, items, value) {
+  sel.innerHTML = "";
+  for (const [v, text] of items) {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = text;
+    sel.appendChild(o);
+  }
+  sel.value = value;
+}
+
+async function save(key, value) {
+  cfg[key] = value;
+  const r = await api("/api/settings", { [key]: value });
+  updateDirections(r.partner_now);
+  if (r.restart_needed) $("statusText").textContent = "Bấm Dừng rồi Bắt đầu lại để áp dụng thiết bị mới.";
+}
+
+async function init() {
+  const s = await api("/api/state");
+  cfg = s.config; languages = s.languages;
+  const langItems = Object.entries(languages).map(([k, v]) => [k, `${v} (${k})`]);
+  fillSelect($("my_language"), langItems, cfg.my_language);
+  fillSelect($("partner_language"), [["auto", "Tự nhận diện"], ...langItems], cfg.partner_language);
+  $("them_enabled").checked = cfg["them.enabled"];
+  $("me_enabled").checked = cfg["me.enabled"];
+  setState(s.state, "");
+  updateDirections(s.partner_now);
+  for (const ev of s.history) handle(ev);
+
+  const d = await api("/api/devices");
+  fillSelect($("them_device"), [["default", `Mặc định (${d.default_loopback || "?"})`], ...d.loopback.map((n) => [n, n])], cfg["them.device"]);
+  fillSelect($("me_device"), [["default", `Mặc định (${d.default_mic || "?"})`], ...d.mic.map((n) => [n, n])], cfg["me.device"]);
+
+  $("my_language").onchange = (e) => save("my_language", e.target.value);
+  $("partner_language").onchange = (e) => save("partner_language", e.target.value);
+  $("them_enabled").onchange = (e) => save("them.enabled", e.target.checked);
+  $("me_enabled").onchange = (e) => save("me.enabled", e.target.checked);
+  $("them_device").onchange = (e) => save("them.device", e.target.value);
+  $("me_device").onchange = (e) => save("me.device", e.target.value);
+  $("btnSettings").onclick = () => ($("settings").hidden = !$("settings").hidden);
+  $("btnClear").onclick = () => {
+    api("/api/clear", {});
+    for (const k of ["them", "me"]) feeds[k].innerHTML = "";
+  };
+  $("btnStart").onclick = () => api(state === "stopped" ? "/api/start" : "/api/stop", {});
+  connect();
+}
+
+init();

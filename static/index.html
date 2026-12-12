@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>me-translate</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">me-translate</div>
+  <div id="pill" class="pill stopped"><span class="dot"></span><span id="pillText">Đang dừng</span></div>
+  <div id="statusText" class="status"></div>
+  <div class="spacer"></div>
+  <button id="btnSettings" class="ghost" title="Cài đặt">Cài đặt</button>
+  <button id="btnClear" class="ghost" title="Xoá hội thoại">Xoá</button>
+  <button id="btnStart" class="primary">Bắt đầu</button>
+</header>
+
+<section id="settings" hidden>
+  <label>Tôi nói
+    <select id="my_language"></select>
+  </label>
+  <label>Đối phương nói
+    <select id="partner_language"></select>
+  </label>
+  <label class="dev"><input type="checkbox" id="them_enabled"> Nghe loa (đối phương)
+    <select id="them_device"></select>
+  </label>
+  <label class="dev"><input type="checkbox" id="me_enabled"> Nghe mic (tôi)
+    <select id="me_device"></select>
+  </label>
+  <p class="hint">Dùng tai nghe để mic không thu lại tiếng của đối phương. Đổi thiết bị khi đang chạy thì bấm Dừng rồi Bắt đầu lại.</p>
+</section>
+
+<main>
+  <section class="col" id="col-them">
+    <div class="col-head">
+      <div>
+        <h2>Đối phương</h2>
+        <div class="dir" id="dirThem">auto → vi</div>
+      </div>
+      <div class="meter"><div id="lvThem"></div></div>
+    </div>
+    <div class="feed" id="feedThem"><p class="empty">Tiếng phát ra từ loa/tai nghe sẽ hiện ở đây, kèm bản dịch.</p></div>
+  </section>
+  <section class="col" id="col-me">
+    <div class="col-head">
+      <div>
+        <h2>Tôi</h2>
+        <div class="dir" id="dirMe">vi → en</div>
+      </div>
+      <div class="meter"><div id="lvMe"></div></div>
+    </div>
+    <div class="feed" id="feedMe"><p class="empty">Lời bạn nói vào mic sẽ hiện ở đây, dịch sang tiếng của đối phương để đọc theo hoặc copy vào chat.</p></div>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# me-translate: default settings.
+# Changes made in the web page are saved to settings.json (which overrides this file).
+
+server:
+  host: 127.0.0.1
+  port: 8790
+  open_browser: true
+
+my_language: vi                 # the language I speak and want to read
+partner_language: auto          # auto = follow what the other side speaks; or en / zh / ja / ko ...
+fallback_partner_language: en   # used by "auto" before the other side has said anything
+
+them:                           # the other side of the call = audio from speakers/headphones
+  enabled: true
+  device: default               # loopback device name, or "default" (current output device)
+  asr: sensevoice               # sensevoice (zh/en/ja/ko, fast) or whisper (any language, slower)
+
+me:                             # me = microphone
+  enabled: true
+  device: default               # microphone name, or "default"
+  asr: whisper                  # SenseVoice cannot hear Vietnamese, so Whisper here
+
+vad:
+  threshold: 0.5                # Silero speech probability
+  min_silence: 0.6              # seconds of silence that end a sentence
+  min_speech: 0.4               # ignore blips shorter than this
+  max_speech: 12                # cut long monologues every N seconds
+
+asr:
+  device: cpu                   # the GPU is left for Ollama
+  sensevoice_model: FunAudioLLM/SenseVoiceSmall
+  whisper_model: small          # tiny / base / small / medium / large-v3-turbo (bigger = better, slower)
+  whisper_compute_type: int8
+
+llm:                            # any OpenAI-compatible endpoint
+  api_base: http://127.0.0.1:11434/v1
+  api_key: ollama
+  model: qwen3:8b
+  disable_thinking: true        # sends reasoning_effort=none (needed for qwen3 on Ollama)
+  timeout: 30
+  context_lines: 6              # recent lines sent along to help the translation

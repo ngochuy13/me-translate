@@ -1,0 +1,97 @@
+"""Translation through any OpenAI-compatible endpoint (default: local Ollama)."""
+import logging
+import re
+
+log = logging.getLogger("me-translate.translate")
+
+LANG_NAMES = {
+    "vi": "Vietnamese",
+    "en": "English",
+    "zh": "Chinese (Simplified)",
+    "yue": "Cantonese",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "fr": "French",
+    "de": "German",
+    "es": "Spanish",
+    "th": "Thai",
+}
+_THINK = re.compile(r"<think>.*?</think>", re.S)
+
+
+_WEEKDAYS = {"2": "Monday", "hai": "Monday", "3": "Tuesday", "ba": "Tuesday",
+             "4": "Wednesday", "tư": "Wednesday", "5": "Thursday", "năm": "Thursday",
+             "6": "Friday", "sáu": "Friday", "7": "Saturday", "bảy": "Saturday"}
+# "thứ ba" is also the ordinal "third" ("lần thứ ba"), so only tag it as a weekday
+# when a time word sits right before or after it.
+_BEFORE = {"vào", "hôm", "sáng", "trưa", "chiều", "tối", "đêm", "đến", "tới", "trước", "từ",
+           "hẹn", "mỗi", "các", "ngày", "là", "hoặc", "và", "hay"}
+_AFTER = {"tuần", "này", "sau", "tới", "trước", "nhé", "nha", "được", "rồi", "hoặc", "và",
+          "hay", "lúc", "sáng", "trưa", "chiều", "tối"}
+_WEEKDAY_RE = re.compile(r"\bthứ (2|3|4|5|6|7|hai|ba|tư|năm|sáu|bảy)\b", re.I)
+
+
+def tag_weekdays(text):
+    """'thứ 3 tuần sau' -> 'thứ 3 (Tuesday) tuần sau', so small models don't miscount."""
+    def repl(m):
+        before = text[: m.start()].rstrip()
+        after = text[m.end():].lstrip()
+        prev_word = before.split()[-1].lower() if before.split() else ""
+        next_word = after.split()[0].lower() if after.split() else ""
+        is_day = (
+            not before or before[-1] in ",.?!" or prev_word in _BEFORE
+            or not after or after[0] in ",.?!" or next_word.strip(",.?!") in _AFTER
+        )
+        if not is_day or prev_word in ("lần", "người", "bước", "điều", "lớp", "hạng", "cái"):
+            return m.group(0)
+        return f"{m.group(0)} ({_WEEKDAYS[m.group(1).lower()]})"
+    return _WEEKDAY_RE.sub(repl, text)
+
+
+def lang_name(code):
+    return LANG_NAMES.get(code, code or "the source language")
+
+
+class Translator:
+    def __init__(self, api_base, model, api_key="ollama", timeout=30, disable_thinking=True):
+        from openai import OpenAI
+
+        self.model = model
+        self.client = OpenAI(base_url=api_base, api_key=api_key or "none", timeout=timeout)
+        # Ollama's /v1 turns qwen3 thinking off only with reasoning_effort=none.
+        self.extra_body = {"reasoning_effort": "none"} if disable_thinking else None
+
+    def check(self):
+        """Raise if the endpoint is down or the model is not available."""
+        ids = [m.id for m in self.client.models.list().data]
+        if ids and self.model not in ids:
+            raise RuntimeError(f"Model '{self.model}' chưa có. Đang có: {', '.join(ids[:8])}")
+
+    def warmup(self, timeout=180):
+        """Load the model into memory (the first request can take a minute on Ollama)."""
+        self.client.with_options(timeout=timeout, max_retries=0).chat.completions.create(
+            model=self.model, messages=[{"role": "user", "content": "hi"}], max_tokens=1,
+            extra_body=self.extra_body)
+
+    def translate(self, text, src, dst, context=()):
+        system = (
+            "You are a live interpreter for a voice call. "
+            f"Translate the speaker's words from {lang_name(src)} into {lang_name(dst)}. "
+            "The input is a speech-recognition transcript and may contain recognition errors: "
+            "infer the intended meaning. Use a natural spoken register. "
+            "Output only the translation, with no notes, quotes or explanations."
+        )
+        if src == "vi" and dst != "vi":
+            text = tag_weekdays(text)
+        if context:
+            system += "\n\nRecent conversation, for context only (do not translate it):\n"
+            system += "\n".join(context)
+        r = self.client.chat.completions.create(
+            model=self.model,
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": text}],
+            temperature=0.2,
+            max_tokens=512,
+            extra_body=self.extra_body,
+        )
+        out = r.choices[0].message.content or ""
+        return _THINK.sub("", out).strip().strip('"“”')

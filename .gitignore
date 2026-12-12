@@ -1,0 +1,8 @@
+.venv/
+.pip-cache/
+.tmp/
+models/
+logs/
+settings.json
+__pycache__/
+*.pyc
