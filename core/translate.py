@@ -48,6 +48,75 @@ def tag_weekdays(text):
     return _WEEKDAY_RE.sub(repl, text)
 
 
+# Weekday names in the partner's language -> index 0..6 (Monday..Sunday).
+# A 4B model often shifts these by a day ("Friday" -> "thứ Năm"), so the source days are
+# pinned in the prompt and the Vietnamese output is corrected after translation.
+_VI_DAYS = ["thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"]
+_EN_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+_FR_DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+_DE_DAYS = ["montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag"]
+_ES_DAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+_CJK_NUM = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
+_JA_DAYS = {"月": 0, "火": 1, "水": 2, "木": 3, "金": 4, "土": 5, "日": 6}
+_KO_DAYS = {"월": 0, "화": 1, "수": 2, "목": 3, "금": 4, "토": 5, "일": 6}
+
+
+def _word_days(names):
+    rx = re.compile(r"\b(" + "|".join(names) + r")\b", re.I)
+    return rx, lambda m: names.index(m.group(1).lower())
+
+
+_SRC_DAY_RX = {
+    "en": _word_days(_EN_DAYS),
+    "fr": _word_days(_FR_DAYS),
+    "de": _word_days(_DE_DAYS),
+    "es": _word_days(_ES_DAYS),
+    "zh": (re.compile(r"(?:星期|礼拜|禮拜|周|週)([一二三四五六日天])"), lambda m: _CJK_NUM[m.group(1)]),
+    "ja": (re.compile(r"([月火水木金土日])曜"), lambda m: _JA_DAYS[m.group(1)]),
+    "ko": (re.compile(r"([월화수목금토일])요일"), lambda m: _KO_DAYS[m.group(1)]),
+}
+_SRC_DAY_RX["yue"] = _SRC_DAY_RX["zh"]
+_VI_DAY_RE = re.compile(r"\b(?:thứ (?:hai|ba|tư|năm|sáu|bảy)|chủ nhật)\b", re.I)
+
+
+def source_weekdays(text, src):
+    """Weekdays named in `text`, in order, as indexes 0..6 (Monday..Sunday)."""
+    rx = _SRC_DAY_RX.get(src)
+    if not rx:
+        return []
+    pattern, index = rx
+    return [index(m) for m in pattern.finditer(text)]
+
+
+def pin_weekdays(text, src):
+    """'before Friday' -> 'before Friday (thứ Sáu)' so the model sees the right day."""
+    rx = _SRC_DAY_RX.get(src)
+    if not rx:
+        return text
+    pattern, index = rx
+    return pattern.sub(lambda m: f"{m.group(0)} ({_VI_DAYS[index(m)]})", text)
+
+
+def fix_vi_weekdays(out, days):
+    """Rewrite the Vietnamese weekdays in `out` to the ones the speaker actually said.
+    Matched in order; done only when the output has no more weekdays than the source,
+    so an ordinal like 'lần thứ hai' in an otherwise unrelated sentence is left alone."""
+    if not days:
+        return out
+    found = list(_VI_DAY_RE.finditer(out))
+    if not found or len(found) > len(days):
+        return out
+    pieces, last = [], 0
+    for m, d in zip(found, days):
+        right = _VI_DAYS[d]
+        # keep the model's case on the first letter ("Thứ Sáu" at the start of a sentence)
+        first = right[0].upper() if m.group(0)[0].isupper() else right[0].lower()
+        right = first + right[1:]
+        pieces += [out[last:m.start()], right]
+        last = m.end()
+    return "".join(pieces) + out[last:]
+
+
 def lang_name(code):
     return LANG_NAMES.get(code, code or "the source language")
 
@@ -88,8 +157,13 @@ class Translator:
             "infer the intended meaning. Use a natural spoken register. "
             "Output only the translation, with no notes, quotes or explanations."
         )
+        days = []
         if src == "vi" and dst != "vi":
             text = tag_weekdays(text)
+        elif dst == "vi":
+            days = source_weekdays(text, src)
+            if days:
+                text = pin_weekdays(text, src)
         if glossary:
             system += ("\n\nGlossary: whenever one side of a pair appears, use the other side "
                        "in the translation, exactly as written:\n")
@@ -118,8 +192,8 @@ class Translator:
                 continue
             out += piece
             if on_delta and "<think>" not in out:
-                on_delta(_clean(out))
-        return _clean(out)
+                on_delta(fix_vi_weekdays(_clean(out), days))
+        return fix_vi_weekdays(_clean(out), days)
 
 
 def _clean(out):
