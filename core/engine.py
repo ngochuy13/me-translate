@@ -13,7 +13,9 @@ import time
 
 from .asr import SenseVoiceASR, WhisperASR
 from .audio import SAMPLE_RATE, Capture
-from .translate import Translator
+import datetime
+
+from .translate import Translator, parse_glossary
 from .vad import Segmenter
 
 log = logging.getLogger("me-translate.engine")
@@ -22,8 +24,10 @@ SIDES = {"them": "loopback", "me": "mic"}
 
 
 class Engine:
-    def __init__(self, cfg, publish, models_dir):
+    def __init__(self, cfg, publish, models_dir, transcripts_dir=None):
         self.cfg = cfg
+        self.transcripts_dir = transcripts_dir
+        self._transcript = None  # file of the current session, made on the first line
         self.publish = publish  # publish(dict) -> sent to every browser
         self.models_dir = models_dir
         self.state = "stopped"
@@ -42,6 +46,8 @@ class Engine:
         # moves on every finished sentence, so a late partial never overwrites a final
         self._partial = {}
         self._gen = collections.Counter()
+        # newest partial text per side waiting to be translated while the person still talks
+        self._tl_partial = {}
 
     # ---- lifecycle -------------------------------------------------------
     def start(self):
@@ -49,6 +55,7 @@ class Engine:
             if self.state != "stopped":
                 return
             self._set_state("loading")
+            self._transcript = None
         threading.Thread(target=self._start, name="engine-start", daemon=True).start()
 
     def stop(self):
@@ -102,12 +109,19 @@ class Engine:
                                 if live else None,
                                 partial_every=vad.get("partial_every", 0.7))
                 cap = Capture(kind, cfg[side]["device"], seg.feed)
-                cap.start()
+                try:
+                    cap.start()
+                except Exception as e:
+                    # e.g. the Bluetooth headset is off: keep the other side running
+                    log.exception("capture %s failed", side)
+                    cap.stop()
+                    self._status(f"Không mở được {'loa' if kind == 'loopback' else 'mic'}: {e}")
+                    continue
                 self._segmenters[side] = seg
                 caps.append(cap)
                 self._status(f"Đang nghe {'loa' if kind == 'loopback' else 'mic'}: {cap.device_name}")
             if not caps:
-                raise RuntimeError("Cả hai nguồn âm thanh đều đang tắt")
+                raise RuntimeError("Không có nguồn âm thanh nào mở được (loa/mic)")
             with self._lock:
                 self._captures = caps
             self._set_state("running")
@@ -157,6 +171,15 @@ class Engine:
     def _on_partial(self, side, audio):
         self._partial[side] = (self._gen[side], audio)
 
+    def _langs(self, side, detected, remember=True):
+        if side == "me":
+            return self.cfg["my_language"], self.partner_lang()
+        hint = self._hint(side)
+        src = detected or (hint if hint != "auto" else None)
+        if remember and src and src != self.cfg["my_language"]:
+            self._last_partner_lang = "zh" if src == "yue" else src
+        return src, self.cfg["my_language"]
+
     def _hint(self, side):
         if side == "me":
             return self.cfg["my_language"]
@@ -171,12 +194,16 @@ class Engine:
                 continue
             gen, audio = item
             try:
-                text, _ = self._asr[self.cfg[side]["asr"]].transcribe(audio, self._hint(side))
+                text, lang = self._asr[self.cfg[side]["asr"]].transcribe(audio, self._hint(side))
             except Exception:
                 log.exception("partial ASR failed")
                 continue
             if gen == self._gen[side] and text:
                 self.publish({"type": "partial", "side": side, "text": text})
+                if self.cfg["llm"].get("translate_partials", True) and len(text) >= 4:
+                    src, dst = self._langs(side, lang, remember=False)
+                    if src != dst:
+                        self._tl_partial[side] = (gen, text, src, dst)
 
     def _asr_worker(self):
         while True:
@@ -195,13 +222,7 @@ class Engine:
                 asr_ms = int((time.time() - t0) * 1000)
                 if not text:
                     continue
-                if side == "me":
-                    src, dst = self.cfg["my_language"], self.partner_lang()
-                else:
-                    src = lang or (hint if hint != "auto" else None)
-                    if src and src != self.cfg["my_language"]:
-                        self._last_partner_lang = "zh" if src == "yue" else src
-                    dst = self.cfg["my_language"]
+                src, dst = self._langs(side, lang)
                 seg_id = next(self._ids)
                 self.publish({"type": "segment", "id": seg_id, "side": side, "text": text,
                               "src": src, "dst": dst, "asr_ms": asr_ms,
@@ -212,14 +233,42 @@ class Engine:
                 log.exception("ASR failed")
                 self._status(f"Lỗi nhận giọng: {e}")
 
+    def _translate_partials(self):
+        """Translate what is being said right now, so the meaning shows up before the
+        sentence ends. Dropped the moment a finished sentence is waiting."""
+        for side in ("them", "me"):
+            item = self._tl_partial.pop(side, None)
+            if not item or self.state != "running":
+                continue
+            gen, text, src, dst = item
+            stale = lambda: gen != self._gen[side] or not self._tl_q.empty()
+            if stale():
+                continue
+            try:
+                n = self.cfg["llm"].get("context_lines", 6)
+                self._translator.translate(
+                    text, src, dst, list(self._context)[-n:] if n else [],
+                    on_delta=lambda t: stale() or self.publish(
+                        {"type": "partial_tl", "side": side, "text": t}),
+                    glossary=parse_glossary(self.cfg.get("glossary", "")),
+                    should_stop=stale)
+            except Exception:
+                log.exception("partial translate failed")
+
     def _tl_worker(self):
         while True:
-            seg_id, side, text, src, dst = self._tl_q.get()
+            try:
+                seg_id, side, text, src, dst = self._tl_q.get(timeout=0.05)
+            except queue.Empty:
+                self._translate_partials()
+                continue
             who = "Tôi" if side == "me" else "Đối phương"
             if src == dst:
                 self.publish({"type": "translation", "id": seg_id, "text": text, "tl_ms": 0})
                 self._context.append(f"{who}: {text}")
+                self._write_transcript(who, src, dst, text, "")
                 continue
+            out = ""
             try:
                 t0 = time.time()
                 n = self.cfg["llm"].get("context_lines", 6)
@@ -227,7 +276,8 @@ class Engine:
                 out = self._translator.translate(
                     text, src, dst, ctx,
                     on_delta=lambda t: self.publish(
-                        {"type": "translation_delta", "id": seg_id, "text": t}))
+                        {"type": "translation_delta", "id": seg_id, "text": t}),
+                    glossary=parse_glossary(self.cfg.get("glossary", "")))
                 self.publish({"type": "translation", "id": seg_id, "text": out,
                               "tl_ms": int((time.time() - t0) * 1000)})
             except Exception as e:
@@ -235,3 +285,21 @@ class Engine:
                 self.publish({"type": "translation", "id": seg_id, "text": "",
                               "error": str(e), "tl_ms": 0})
             self._context.append(f"{who}: {text}")
+            self._write_transcript(who, src, dst, text, out)
+
+    def _write_transcript(self, who, src, dst, text, out):
+        if not self.transcripts_dir or not self.cfg.get("save_transcripts", True):
+            return
+        try:
+            now = datetime.datetime.now()
+            if self._transcript is None:
+                self.transcripts_dir.mkdir(parents=True, exist_ok=True)
+                self._transcript = self.transcripts_dir / f"{now:%Y-%m-%d_%H%M%S}.md"
+                self._transcript.write_text(f"# Cuộc gọi {now:%d/%m/%Y %H:%M}\n\n", encoding="utf-8")
+                self.publish({"type": "transcript", "path": str(self._transcript)})
+            body = f"**[{now:%H:%M:%S}] {who}** ({(src or '?').upper()}→{(dst or '?').upper()})  \n"
+            body += f"{out}  \n> {text}\n\n" if out and out != text else f"{text}\n\n"
+            with self._transcript.open("a", encoding="utf-8") as f:
+                f.write(body)
+        except Exception:
+            log.exception("transcript write failed")

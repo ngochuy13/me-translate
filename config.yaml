@@ -22,10 +22,10 @@ me:                             # me = microphone
 
 vad:
   threshold: 0.5                # Silero speech probability
-  min_silence: 0.5              # seconds of silence that end a sentence
+  min_silence: 0.45             # seconds of silence that end a sentence
   min_speech: 0.4               # ignore blips shorter than this
-  max_speech: 12                # cut long monologues every N seconds
-  partial_every: 0.7            # show words while still talking, re-read every N seconds
+  max_speech: 8                 # cut long monologues every N seconds
+  partial_every: 0.6            # show words while still talking, re-read every N seconds
 
 asr:
   device: cpu                   # SenseVoice: fast enough on CPU
@@ -44,4 +44,12 @@ llm:                            # any OpenAI-compatible endpoint
   keep_alive: 30m               # keep the model loaded between sentences
   disable_thinking: true        # sends reasoning_effort=none (needed for qwen3 on Ollama)
   timeout: 30
+  translate_partials: true      # translate while the person is still talking (fastest)
   context_lines: 6              # recent lines sent along to help the translation
+
+# Terms to always translate one way, one pair per line ("A = B", either direction).
+# Also editable in the Settings panel.
+glossary: |
+  # Ví dụ: Pneumonia = Viêm phổi
+
+save_transcripts: true          # write each call to transcripts/<date>_<time>.md

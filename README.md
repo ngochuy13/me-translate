@@ -16,11 +16,11 @@ loa ──► WASAPI loopback ─┐                     ┌─► SenseVoice (z
 mic ──► WASAPI input ────┘                     └─► faster-whisper (vi) ──────┘
 ```
 
-- **Silero VAD** cắt luồng âm thanh thành từng câu (ngừng 0.6 s là hết câu, tối đa 12 s).
+- **Silero VAD** cắt luồng âm thanh thành từng câu (ngừng 0.45 s là hết câu, tối đa 8 s).
 - **SenseVoice Small** cho phía đối phương: nhanh (~0.8 s/câu trên CPU), tự nhận ngôn ngữ, nhưng không nghe được tiếng Việt.
 - **faster-whisper large-v3-turbo trên GPU** cho mic của mình: nghe tiếng Việt chuẩn, ~0.9 s/câu. Chữ hiện ngay khi đang nói, bản dịch hiện dần từng chữ.
 - **LLM qua API kiểu OpenAI**, mặc định `qwen3:4b-instruct-2507-q4_K_M` trên Ollama (vừa GPU 6 GB cùng Whisper turbo; `qwen3:8b` dịch ngang nhưng chậm gấp 2–3 lần). Gửi kèm vài câu gần nhất để dịch đúng ngữ cảnh.
-- Nhận giọng chạy CPU, GPU để dành cho Ollama.
+- **Dịch ngay khi đang nói**: cứ ~0.6 s app đọc lại đoạn đang nói và dịch luôn, nên nghĩa hiện ra trước khi hết câu. Hết câu thì bản dịch chính thức thay vào; câu mới tới thì bản dịch tạm bị bỏ ngay để không chặn hàng.
 
 ## Cài đặt
 
@@ -47,6 +47,10 @@ Trình duyệt mở `http://127.0.0.1:8790`. Bấm **Bắt đầu**.
 - **Đeo tai nghe.** Nếu dùng loa ngoài, mic sẽ thu lại tiếng đối phương và dịch hai lần.
 - Ô **Đối phương nói** để `Tự nhận diện`: app lấy ngôn ngữ đối phương vừa nói làm ngôn ngữ đích khi dịch lời mình (trước khi họ nói thì dùng tiếng Anh).
 - Nút **Copy** ở cột Tôi để dán bản dịch vào khung chat.
+- **Cửa sổ nổi**: mở một cửa sổ nhỏ luôn nằm trên Meet/Zoom (cần Chrome hoặc Edge). Đóng nó thì hội thoại quay về trang chính.
+- **A− / A+** chỉnh cỡ chữ, nút **Cả câu gốc / Chỉ bản dịch** ẩn hiện câu gốc. Trình duyệt tự nhớ.
+- **Bảng thuật ngữ** (trong Cài đặt): mỗi dòng một cặp `Pneumonia = Viêm phổi`, model luôn dịch theo.
+- **Bản ghi**: mỗi lần bấm Bắt đầu, app ghi cuộc gọi ra `transcripts/<ngày>_<giờ>.md`. Tắt trong Cài đặt.
 
 ## Cấu hình
 

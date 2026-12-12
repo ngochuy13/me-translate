@@ -45,7 +45,7 @@ SETTINGS = ROOT / "settings.json"
 # Settings the web page may change.
 EDITABLE = {"my_language", "partner_language", "fallback_partner_language",
             "them.enabled", "them.device", "them.asr", "me.enabled", "me.device", "me.asr",
-            "llm.model", "asr.whisper_model"}
+            "llm.model", "asr.whisper_model", "glossary", "save_transcripts"}
 
 
 def _set(d, dotted, value):
@@ -89,7 +89,7 @@ class Hub:
 
 cfg = load_config()
 hub = Hub()
-engine = Engine(cfg, hub.publish, MODELS)
+engine = Engine(cfg, hub.publish, MODELS, ROOT / "transcripts")
 
 
 async def _meter():
@@ -168,6 +168,14 @@ def stop():
 @app.post("/api/clear")
 def clear():
     hub.history.clear()
+    return {"ok": True}
+
+
+@app.post("/api/open_transcripts")
+def open_transcripts():
+    d = ROOT / "transcripts"
+    d.mkdir(exist_ok=True)
+    os.startfile(d)  # Windows Explorer
     return {"ok": True}
 
 

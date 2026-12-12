@@ -42,11 +42,16 @@ function showPartial(ev) {
   if (!box) {
     box = document.createElement("div");
     box.className = "msg live";
-    box.innerHTML = `<div class="livetag">đang nói…</div><div class="livetext"></div>`;
+    box.innerHTML = `<div class="livetag">đang nói…</div><div class="livetl"></div><div class="livetext"></div>`;
   }
   box.querySelector(".livetext").textContent = ev.text;
   feed.appendChild(box); // keep it at the bottom
   if (stick) feed.scrollTop = feed.scrollHeight;
+}
+
+function showPartialTl(ev) {
+  const box = feeds[ev.side].querySelector(".msg.live");
+  if (box) box.querySelector(".livetl").textContent = ev.text;
 }
 
 function clearPartial(side) { feeds[side].querySelector(".msg.live")?.remove(); }
@@ -102,8 +107,55 @@ function addTranslation(ev) {
   if (stick) feed.scrollTop = feed.scrollHeight;
 }
 
+// ---- display: font size, translation-only, floating window ----
+const main = $("main");
+const view = { fs: +(localStorage.fs || 18), tlOnly: localStorage.tlOnly === "1" };
+
+function applyView() {
+  main.style.setProperty("--fs", view.fs);
+  main.classList.toggle("tl-only", view.tlOnly);
+  $("btnView").textContent = view.tlOnly ? "Chỉ bản dịch" : "Cả câu gốc";
+  $("btnView").classList.toggle("on", view.tlOnly);
+  localStorage.fs = view.fs; localStorage.tlOnly = view.tlOnly ? "1" : "0";
+}
+
+function scrollAll() { for (const f of Object.values(feeds)) f.scrollTop = f.scrollHeight; }
+
+let pipWin = null;
+async function toggleFloat() {
+  if (pipWin) { pipWin.close(); return; }
+  if (!("documentPictureInPicture" in window)) {
+    alert("Trình duyệt này không có cửa sổ nổi. Mở trang bằng Chrome hoặc Edge (bản 116 trở lên).");
+    return;
+  }
+  pipWin = await documentPictureInPicture.requestWindow({ width: 460, height: 560 });
+  for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
+    const l = pipWin.document.createElement("link");
+    l.rel = "stylesheet"; l.href = link.href;
+    pipWin.document.head.appendChild(l);
+  }
+  pipWin.document.title = "me-translate";
+  pipWin.document.body.className = "pip";
+  const note = document.createElement("p");
+  note.className = "pip-note"; note.id = "pipNote";
+  note.textContent = "Hội thoại đang hiện ở cửa sổ nổi. Đóng cửa sổ đó để đưa về đây.";
+  main.before(note);
+  pipWin.document.body.appendChild(main);
+  $("btnFloat").classList.add("on");
+  setTimeout(scrollAll, 50);
+  pipWin.addEventListener("pagehide", () => {
+    note.remove();
+    document.body.appendChild(main);
+    document.body.appendChild(document.querySelector("script[src$='app.js']"));
+    $("btnFloat").classList.remove("on");
+    pipWin = null;
+    setTimeout(scrollAll, 50);
+  });
+}
+
 function handle(ev) {
   switch (ev.type) {
+    case "transcript": $("statusText").textContent = "Đang lưu bản ghi: " + ev.path; break;
     case "state": setState(ev.state, ev.detail); break;
     case "status": $("statusText").textContent = ev.text; break;
     case "segment":
@@ -111,6 +163,7 @@ function handle(ev) {
       if (ev.side === "them" && cfg.partner_language === "auto") refreshPartner();
       break;
     case "partial": showPartial(ev); break;
+    case "partial_tl": showPartialTl(ev); break;
     case "translation_delta": addDelta(ev); break;
     case "translation": addTranslation(ev); break;
     case "level":
@@ -157,6 +210,8 @@ async function init() {
   const langItems = Object.entries(languages).map(([k, v]) => [k, `${v} (${k})`]);
   fillSelect($("my_language"), langItems, cfg.my_language);
   fillSelect($("partner_language"), [["auto", "Tự nhận diện"], ...langItems], cfg.partner_language);
+  $("glossary").value = cfg.glossary || "";
+  $("save_transcripts").checked = cfg.save_transcripts !== false;
   $("them_enabled").checked = cfg["them.enabled"];
   $("me_enabled").checked = cfg["me.enabled"];
   setState(s.state, "");
@@ -173,6 +228,14 @@ async function init() {
   $("me_enabled").onchange = (e) => save("me.enabled", e.target.checked);
   $("them_device").onchange = (e) => save("them.device", e.target.value);
   $("me_device").onchange = (e) => save("me.device", e.target.value);
+  $("glossary").onchange = (e) => save("glossary", e.target.value);
+  $("save_transcripts").onchange = (e) => save("save_transcripts", e.target.checked);
+  $("btnTranscripts").onclick = () => api("/api/open_transcripts", {});
+  $("btnSmaller").onclick = () => { view.fs = Math.max(12, view.fs - 2); applyView(); };
+  $("btnBigger").onclick = () => { view.fs = Math.min(64, view.fs + 2); applyView(); };
+  $("btnView").onclick = () => { view.tlOnly = !view.tlOnly; applyView(); };
+  $("btnFloat").onclick = toggleFloat;
+  applyView();
   $("btnSettings").onclick = () => ($("settings").hidden = !$("settings").hidden);
   $("btnClear").onclick = () => {
     api("/api/clear", {});

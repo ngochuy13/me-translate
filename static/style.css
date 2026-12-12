@@ -62,10 +62,11 @@ main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
 .empty { color: var(--muted); font-size: 13px; text-align: center; margin: auto; max-width: 340px; }
 .msg { background: var(--card); border-radius: 10px; padding: 10px 12px; border-left: 3px solid var(--them); position: relative; }
 #feedMe .msg { border-left-color: var(--me); }
-.msg .tl { font-size: 18px; line-height: 1.4; }
+main { --fs: 18; }
+.msg .tl { font-size: calc(var(--fs) * 1px); line-height: 1.35; }
 .msg .tl.pending { color: var(--muted); font-style: italic; font-size: 14px; }
 .msg .tl.error { color: var(--err); font-size: 13px; }
-.msg .src { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.msg .src { color: var(--muted); font-size: calc(max(13, var(--fs) * .7) * 1px); margin-top: 4px; }
 .msg .meta { color: #5d6575; font-size: 11px; margin-top: 4px; }
 .msg .copy { position: absolute; top: 8px; right: 8px; padding: 2px 8px; font-size: 12px; background: transparent; color: var(--muted); }
 .msg .copy:hover { color: var(--text); }
@@ -77,4 +78,27 @@ main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
 
 .msg.live { opacity: .85; border-left-style: dashed; }
 .msg.live .livetag { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
-.msg.live .livetext { font-size: 16px; line-height: 1.4; margin-top: 2px; }
+.msg.live .livetext { font-size: calc(max(14, var(--fs) * .85) * 1px); line-height: 1.4; margin-top: 2px; }
+
+.tools { display: flex; gap: 4px; }
+button.small { padding: 4px 9px; font-size: 13px; }
+button.on { background: var(--card); border-color: var(--them); }
+#settings .gloss { width: 100%; flex-direction: column; align-items: stretch; gap: 4px; }
+#settings textarea { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: 13px/1.4 Consolas, monospace; resize: vertical; }
+code { background: var(--card); padding: 0 4px; border-radius: 4px; }
+
+/* only the translation */
+main.tl-only .msg .src, main.tl-only .msg .meta, main.tl-only .msg .copy { display: none; }
+
+/* floating window (Document Picture-in-Picture) */
+body.pip { font-size: 14px; }
+body.pip main { height: 100%; }
+body.pip .col-head { padding: 4px 10px; }
+body.pip .col-head h2 { font-size: 13px; }
+body.pip .feed { padding: 8px; gap: 6px; }
+body.pip .msg { padding: 6px 9px; }
+.pip-note { color: var(--muted); font-size: 13px; text-align: center; margin: auto; }
+
+.msg.live .livetl { font-size: calc(var(--fs) * 1px); line-height: 1.35; }
+.msg.live .livetl:not(:empty) + .livetext { color: var(--muted); font-size: calc(max(13, var(--fs) * .7) * 1px); }
+main.tl-only .msg.live .livetl:not(:empty) + .livetext { display: none; }

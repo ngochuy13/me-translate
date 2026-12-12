@@ -12,6 +12,12 @@
   <div id="pill" class="pill stopped"><span class="dot"></span><span id="pillText">Đang dừng</span></div>
   <div id="statusText" class="status"></div>
   <div class="spacer"></div>
+  <div class="tools">
+    <button id="btnSmaller" class="ghost small" title="Chữ nhỏ lại">A−</button>
+    <button id="btnBigger" class="ghost small" title="Chữ to lên">A+</button>
+    <button id="btnView" class="ghost small" title="Hiện/ẩn câu gốc">Cả câu gốc</button>
+    <button id="btnFloat" class="ghost small" title="Mở cửa sổ nổi luôn nằm trên cùng (Chrome/Edge)">Cửa sổ nổi</button>
+  </div>
   <button id="btnSettings" class="ghost" title="Cài đặt">Cài đặt</button>
   <button id="btnClear" class="ghost" title="Xoá hội thoại">Xoá</button>
   <button id="btnStart" class="primary">Bắt đầu</button>
@@ -30,10 +36,16 @@
   <label class="dev"><input type="checkbox" id="me_enabled"> Nghe mic (tôi)
     <select id="me_device"></select>
   </label>
+  <label class="dev"><input type="checkbox" id="save_transcripts"> Lưu bản ghi mỗi cuộc gọi
+    <button id="btnTranscripts" class="ghost small" type="button">Mở thư mục</button>
+  </label>
+  <label class="gloss"><span>Bảng thuật ngữ: mỗi dòng một cặp, ví dụ <code>Pneumonia = Viêm phổi</code>. Model luôn dịch theo bảng này.</span>
+    <textarea id="glossary" rows="4" spellcheck="false" placeholder="Pneumonia = Viêm phổi&#10;GroupMe = GroupMe"></textarea>
+  </label>
   <p class="hint">Dùng tai nghe để mic không thu lại tiếng của đối phương. Đổi thiết bị khi đang chạy thì bấm Dừng rồi Bắt đầu lại.</p>
 </section>
 
-<main>
+<main id="main">
   <section class="col" id="col-them">
     <div class="col-head">
       <div>
