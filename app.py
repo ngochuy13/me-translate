@@ -27,6 +27,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect  # noqa: E402
 from fastapi.responses import FileResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
+from core.appwindow import open_app_window  # noqa: E402
 from core.audio import list_devices  # noqa: E402
 from core.engine import Engine  # noqa: E402
 from core.translate import LANG_NAMES  # noqa: E402
@@ -179,6 +180,21 @@ def open_transcripts():
     return {"ok": True}
 
 
+def open_ui(url):
+    """Own app window (separate browser process) unless config says plain browser."""
+    if cfg["server"].get("app_window", True):
+        open_app_window(url, ROOT / ".browser-profile")
+    else:
+        webbrowser.open(url)
+
+
+@app.post("/api/open_window")
+def open_window():
+    s = cfg["server"]
+    open_ui(f"http://{s['host']}:{s['port']}")
+    return {"ok": True}
+
+
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
     await ws.accept()
@@ -197,7 +213,7 @@ def main():
     url = f"http://{s['host']}:{s['port']}"
     log.info("me-translate at %s", url)
     if s.get("open_browser", True) and "--no-browser" not in sys.argv:
-        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
+        threading.Timer(1.5, open_ui, args=(url,)).start()
     uvicorn.run(app, host=s["host"], port=s["port"], log_level="warning")
 
 

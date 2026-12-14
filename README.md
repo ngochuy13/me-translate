@@ -42,7 +42,9 @@ Venv, model và file tạm đều nằm trong thư mục này (không đụng �
 .\start.ps1
 ```
 
-Trình duyệt mở `http://127.0.0.1:8790`. Bấm **Bắt đầu**.
+Giao diện mở trong một **cửa sổ riêng** (Chrome, không có thì Edge, chế độ `--app`) với hồ sơ trình duyệt riêng ở `.browser-profile/`. Cửa sổ này chạy tiến trình riêng, không dùng chung bộ nhớ với các tab Chrome khác. Muốn mở thành tab thường như trước thì đặt `server.app_window: false` trong `config.yaml`. Địa chỉ vẫn là `http://127.0.0.1:8790`. Bấm **Bắt đầu**.
+
+Lỡ đóng cửa sổ: bấm **Mở** ở GroupMe Hub, hoặc gửi `POST http://127.0.0.1:8790/api/open_window`.
 
 - **Đeo tai nghe.** Nếu dùng loa ngoài, mic sẽ thu lại tiếng đối phương và dịch hai lần.
 - Ô **Đối phương nói** để `Tự nhận diện`: app lấy ngôn ngữ đối phương vừa nói làm ngôn ngữ đích khi dịch lời mình (trước khi họ nói thì dùng tiếng Anh).

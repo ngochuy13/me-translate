@@ -5,6 +5,7 @@ server:
   host: 127.0.0.1
   port: 8790
   open_browser: true
+  app_window: true              # own Chrome/Edge window + profile (.browser-profile); false = normal tab
 
 my_language: vi                 # the language I speak and want to read
 partner_language: auto          # auto = follow what the other side speaks; or en / zh / ja / ko ...
