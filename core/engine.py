@@ -10,6 +10,9 @@ import logging
 import queue
 import threading
 import time
+import wave
+
+import numpy as np
 
 from .asr import SenseVoiceASR, WhisperASR
 from .audio import SAMPLE_RATE, Capture
@@ -28,6 +31,7 @@ class Engine:
         self.cfg = cfg
         self.transcripts_dir = transcripts_dir
         self._transcript = None  # file of the current session, made on the first line
+        self._audio_dir = None   # asr.save_audio: folder of this session's mic sentences
         self.publish = publish  # publish(dict) -> sent to every browser
         self.models_dir = models_dir
         self.state = "stopped"
@@ -56,6 +60,7 @@ class Engine:
                 return
             self._set_state("loading")
             self._transcript = None
+            self._audio_dir = None
         threading.Thread(target=self._start, name="engine-start", daemon=True).start()
 
     def stop(self):
@@ -220,6 +225,8 @@ class Engine:
                 t0 = time.time()
                 text, lang = engine.transcribe(audio, hint)
                 asr_ms = int((time.time() - t0) * 1000)
+                if side == "me" and self.cfg["asr"].get("save_audio"):
+                    self._save_audio(audio, text)
                 if not text:
                     continue
                 src, dst = self._langs(side, lang)
@@ -286,6 +293,34 @@ class Engine:
                               "error": str(e), "tl_ms": 0})
             self._context.append(f"{who}: {text}")
             self._write_transcript(who, src, dst, text, out)
+
+    def _save_audio(self, audio, text):
+        """Keep what Whisper heard from the mic, to find out why a sentence came out
+        wrong: transcripts/audio/<session>/NNN.wav + NNN.txt (text and loudness)."""
+        if not self.transcripts_dir:
+            return
+        try:
+            if self._audio_dir is None:
+                now = datetime.datetime.now()
+                self._audio_dir = self.transcripts_dir / "audio" / f"{now:%Y-%m-%d_%H%M%S}"
+                self._audio_dir.mkdir(parents=True, exist_ok=True)
+                self._audio_n = 0
+            self._audio_n += 1
+            base = self._audio_dir / f"{self._audio_n:03d}"
+            pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")
+            with wave.open(str(base.with_suffix(".wav")), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(SAMPLE_RATE)
+                w.writeframes(pcm.tobytes())
+            rms = float(np.sqrt(np.mean(np.square(audio)))) if len(audio) else 0.0
+            peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
+            base.with_suffix(".txt").write_text(
+                f"{text or '(bỏ: im lặng/tiếng ồn hoặc câu bịa)'}\n"
+                f"dur={len(audio) / SAMPLE_RATE:.2f}s rms={rms:.4f} peak={peak:.3f}\n",
+                encoding="utf-8")
+        except Exception:
+            log.exception("save audio failed")
 
     def _write_transcript(self, who, src, dst, text, out):
         if not self.transcripts_dir or not self.cfg.get("save_transcripts", True):

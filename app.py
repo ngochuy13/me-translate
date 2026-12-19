@@ -46,7 +46,7 @@ SETTINGS = ROOT / "settings.json"
 # Settings the web page may change.
 EDITABLE = {"my_language", "partner_language", "fallback_partner_language",
             "them.enabled", "them.device", "them.asr", "me.enabled", "me.device", "me.asr",
-            "llm.model", "asr.whisper_model", "glossary", "save_transcripts"}
+            "llm.model", "asr.whisper_model", "asr.save_audio", "glossary", "save_transcripts"}
 
 
 def _set(d, dotted, value):

@@ -26,11 +26,14 @@ log = logging.getLogger("me-translate.asr")
 _TAG = re.compile(r"<\|([^|]*)\|>")
 SENSEVOICE_LANGS = {"zh", "en", "ja", "ko", "yue"}
 
-# Phrases Whisper tends to invent from noise or silence in Vietnamese.
+# Phrases Whisper invents from noise or silence (YouTube outros it was trained on).
+# Measured: pure silence and low noise both come back as one of these, with a
+# confident score, so the score filters below do not catch them.
 _WHISPER_JUNK = (
-    "hãy subscribe", "đăng ký kênh", "ghiền mì gõ", "cảm ơn các bạn đã theo dõi",
-    "hẹn gặp lại các bạn", "like và subscribe", "la la school", "thanks for watching",
-    "subtitles by", "phụ đề",
+    "hãy subscribe", "like và subscribe", "subscribe cho kênh", "hãy đăng ký kênh",
+    "ghiền mì gõ", "la la school", "để không bỏ lỡ những video", "hẹn gặp lại các bạn",
+    "cảm ơn các bạn đã theo dõi", "cảm ơn mọi người đã theo dõi", "cảm ơn bạn đã theo dõi",
+    "thanks for watching", "thank you for watching", "subtitles by", "phụ đề",
 )
 
 
@@ -77,7 +80,8 @@ class WhisperASR:
             vad_filter=False,
         )
         parts = [s.text.strip() for s in segments
-                 if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0]
+                 if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0
+                 and s.compression_ratio < 2.4]  # higher = the same words looping
         text = " ".join(p for p in parts if p).strip()
         low = text.lower()
         if any(j in low for j in _WHISPER_JUNK):
